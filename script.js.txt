@@ -1,0 +1,94 @@
+// إضافة وظيفة تسجيل الخروج
+const logoutBtn = document.getElementById('logoutBtn');
+if (logoutBtn) {
+    logoutBtn.addEventListener('click', () => {
+        sessionStorage.removeItem('isLoggedIn');
+        window.location.href = 'login.html';
+    });
+}
+
+// --- إعدادات الاتصال بـ MQTT ---
+const brokerUrl = 'ws://broker.emqx.io:8083/mqtt';
+const clientId = 'web_client_' + Math.random().toString(16).substr(2, 8);
+const client = mqtt.connect(brokerUrl, { clientId: clientId, clean: true, reconnectPeriod: 1000 });
+
+// --- عناصر الصفحة ---
+const tempElement = document.getElementById('temperature-value');
+const humElement = document.getElementById('humidity-value');
+const statusElement = document.getElementById('connection-status');
+const statusIcon = document.getElementById('status-icon');
+
+// --- إعداد المخطط البياني ---
+const ctx = document.getElementById('sensorChart').getContext('2d');
+const sensorChart = new Chart(ctx, {
+    type: 'line',
+    data: {
+        labels: [],
+        datasets: [{
+            label: 'درجة الحرارة (°C)',
+            data: [],
+            borderColor: 'rgba(255, 99, 132, 1)',
+            borderWidth: 2,
+            yAxisID: 'y-temp',
+            tension: 0.1
+        }, {
+            label: 'الرطوبة (%)',
+            data: [],
+            borderColor: 'rgba(54, 162, 235, 1)',
+            borderWidth: 2,
+            yAxisID: 'y-hum',
+            tension: 0.1
+        }]
+    },
+    options: {
+        scales: {
+            x: { display: true },
+            'y-temp': { type: 'linear', display: true, position: 'left' },
+            'y-hum': { type: 'linear', display: true, position: 'right', grid: { drawOnChartArea: false } }
+        }
+    }
+});
+
+// --- أحداث الاتصال بـ MQTT ---
+client.on('connect', () => {
+    console.log('Connected to MQTT Broker!');
+    statusElement.textContent = 'متصل';
+    statusIcon.className = 'fas fa-check-circle display-4 text-success';
+    client.subscribe('sensors/temperature');
+    client.subscribe('sensors/humidity');
+});
+
+client.on('offline', () => {
+    console.log('Client offline.');
+    statusElement.textContent = 'غير متصل';
+    statusIcon.className = 'fas fa-times-circle display-4 text-danger';
+});
+
+client.on('message', (topic, message) => {
+    const payload = message.toString();
+    console.log(`Received message: ${topic} - ${payload}`);
+    if (topic === 'sensors/temperature') {
+        tempElement.textContent = `${payload} °C`;
+        updateChart(payload, 'temp');
+    } else if (topic === 'sensors/humidity') {
+        humElement.textContent = `${payload} %`;
+        updateChart(payload, 'hum');
+    }
+});
+
+// دالة لتحديث المخطط البياني
+function updateChart(value, type) {
+    const now = new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    sensorChart.data.labels.push(now);
+    if (sensorChart.data.labels.length > 10) {
+        sensorChart.data.labels.shift();
+        sensorChart.data.datasets[0].data.shift();
+        sensorChart.data.datasets[1].data.shift();
+    }
+    if (type === 'temp') {
+        sensorChart.data.datasets[0].data.push(parseFloat(value));
+    } else if (type === 'hum') {
+        sensorChart.data.datasets[1].data.push(parseFloat(value));
+    }
+    sensorChart.update();
+}
